@@ -12,8 +12,11 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.Editable;
+import android.text.InputType;
 import android.text.TextWatcher;
 import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.inputmethod.EditorInfo;
 import android.view.View;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -26,12 +29,15 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Date;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 public class MainActivity extends Activity {
     private static final int WHITE = Color.WHITE;
-    private static final String[][] APP_ALIASES = {
+    private static final int APPS_PER_PAGE = 6;
+    private static final String[][] PINNED_ALIASES = {
             {"phone", "telephone", "teléfono", "telefono", "dialer", "calls",
                     "com.android.dialer", "com.android.phone"},
             {"messages", "message", "mensaj", "sms", "bbm", "com.android.mms",
@@ -39,19 +45,15 @@ public class MainActivity extends Activity {
             {"camera", "cámara", "camara", "com.android.camera"},
             {"chrome", "com.android.chrome"}
     };
-    private static final int[] APP_ICONS = {
-            R.drawable.android17_phone,
-            R.drawable.android17_messages,
-            R.drawable.android17_camera,
-            R.drawable.android17_chrome
-    };
-
-    private final List<LauncherApp> homeApps = new ArrayList<>();
-    private LinearLayout appRow;
+    private final List<LauncherApp> allApps = new ArrayList<>();
+    private LinearLayout appGrid;
+    private LinearLayout pageControls;
+    private TextView pageIndicator;
     private TextView emptyMessage;
     private EditText searchField;
     private TextView clock;
     private TextView batteryLevel;
+    private int currentPage;
     private final Handler clockHandler = new Handler(Looper.getMainLooper());
     private final Runnable clockTick = new Runnable() {
         @Override
@@ -77,7 +79,7 @@ public class MainActivity extends Activity {
         clockHandler.removeCallbacks(clockTick);
         clockTick.run();
         updateBatteryLevel();
-        if (appRow != null) {
+        if (appGrid != null) {
             loadApps();
         }
     }
@@ -86,6 +88,20 @@ public class MainActivity extends Activity {
     protected void onPause() {
         clockHandler.removeCallbacks(clockTick);
         super.onPause();
+    }
+
+    @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (searchField != null && searchField.hasFocus()) {
+            return super.onKeyDown(keyCode, event);
+        }
+        if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+            return changePage(1) || super.onKeyDown(keyCode, event);
+        }
+        if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+            return changePage(-1) || super.onKeyDown(keyCode, event);
+        }
+        return super.onKeyDown(keyCode, event);
     }
 
     private void buildHomeScreen() {
@@ -133,14 +149,15 @@ public class MainActivity extends Activity {
         searchBar.setBackground(roundRect(0xF7FFFFFF, dp(22)));
 
         TextView searchMark = new TextView(this);
-        searchMark.setText("G");
-        searchMark.setTextColor(Color.rgb(66, 133, 244));
-        searchMark.setTextSize(18);
-        searchMark.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        searchMark.setText("⌕");
+        searchMark.setTextColor(Color.rgb(75, 85, 95));
+        searchMark.setTextSize(22);
         searchBar.addView(searchMark);
 
         searchField = new EditText(this);
         searchField.setSingleLine(true);
+        searchField.setInputType(InputType.TYPE_CLASS_TEXT);
+        searchField.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         searchField.setTextSize(14);
         searchField.setHint("Buscar aplicaciones");
         searchField.setHintTextColor(Color.rgb(100, 105, 110));
@@ -150,25 +167,33 @@ public class MainActivity extends Activity {
         searchBar.addView(searchField, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.MATCH_PARENT, 1));
 
-        TextView microphone = new TextView(this);
-        microphone.setText("●");
-        microphone.setTextColor(Color.rgb(55, 60, 65));
-        microphone.setTextSize(13);
-        searchBar.addView(microphone);
+        final TextView clearSearch = new TextView(this);
+        clearSearch.setText("×");
+        clearSearch.setTextColor(Color.rgb(80, 85, 90));
+        clearSearch.setTextSize(22);
+        clearSearch.setGravity(Gravity.CENTER);
+        clearSearch.setVisibility(View.GONE);
+        clearSearch.setFocusable(true);
+        clearSearch.setContentDescription("Borrar búsqueda");
+        clearSearch.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                searchField.setText("");
+            }
+        });
+        searchBar.addView(clearSearch, new LinearLayout.LayoutParams(dp(28), dp(40)));
 
         LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(42));
-        searchParams.topMargin = dp(34);
+        searchParams.topMargin = dp(18);
         page.addView(searchBar, searchParams);
 
-        FrameLayout appArea = new FrameLayout(this);
-        appRow = new LinearLayout(this);
-        appRow.setGravity(Gravity.CENTER);
-        appRow.setOrientation(LinearLayout.HORIZONTAL);
-        FrameLayout.LayoutParams rowParams = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM);
-        appArea.addView(appRow, rowParams);
+        LinearLayout appArea = new LinearLayout(this);
+        appArea.setOrientation(LinearLayout.VERTICAL);
+        appGrid = new LinearLayout(this);
+        appGrid.setOrientation(LinearLayout.VERTICAL);
+        appArea.addView(appGrid, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
 
         emptyMessage = new TextView(this);
         emptyMessage.setTextColor(WHITE);
@@ -176,8 +201,18 @@ public class MainActivity extends Activity {
         emptyMessage.setGravity(Gravity.CENTER);
         emptyMessage.setShadowLayer(dp(2), 0, dp(1), Color.BLACK);
         emptyMessage.setVisibility(View.GONE);
-        appArea.addView(emptyMessage, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        appArea.addView(emptyMessage, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
+
+        pageControls = new LinearLayout(this);
+        pageControls.setGravity(Gravity.CENTER);
+        pageControls.setOrientation(LinearLayout.HORIZONTAL);
+        pageControls.setPadding(dp(20), dp(3), dp(20), dp(3));
+        pageControls.setBackground(roundRect(0x77313A42, dp(18)));
+        LinearLayout.LayoutParams controlsParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(44));
+        controlsParams.topMargin = dp(6);
+        appArea.addView(pageControls, controlsParams);
         page.addView(appArea, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
 
@@ -187,11 +222,20 @@ public class MainActivity extends Activity {
 
             @Override
             public void onTextChanged(CharSequence value, int start, int before, int count) {
+                currentPage = 0;
+                clearSearch.setVisibility(value.length() == 0 ? View.GONE : View.VISIBLE);
                 renderApps(value.toString());
             }
 
             @Override
             public void afterTextChanged(Editable value) { }
+        });
+        searchField.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            @Override
+            public boolean onEditorAction(TextView view, int actionId, KeyEvent event) {
+                renderApps(searchField.getText().toString());
+                return false;
+            }
         });
 
         screen.addView(page, new FrameLayout.LayoutParams(
@@ -204,17 +248,23 @@ public class MainActivity extends Activity {
         Intent query = new Intent(Intent.ACTION_MAIN);
         query.addCategory(Intent.CATEGORY_LAUNCHER);
         List<ResolveInfo> results = packageManager.queryIntentActivities(query, 0);
-        List<LauncherApp> discoveredApps = new ArrayList<>();
+        Map<String, LauncherApp> uniqueApps = new LinkedHashMap<>();
 
         for (ResolveInfo result : results) {
             if (result.activityInfo == null) {
                 continue;
             }
             CharSequence label = result.loadLabel(packageManager);
-            discoveredApps.add(new LauncherApp(
+            LauncherApp app = new LauncherApp(
                     label == null ? result.activityInfo.packageName : label.toString(),
-                    result.activityInfo.packageName));
+                    result.activityInfo.packageName,
+                    result.loadIcon(packageManager));
+            if (!app.packageName.equals(getPackageName())
+                    && !uniqueApps.containsKey(app.packageName)) {
+                uniqueApps.put(app.packageName, app);
+            }
         }
+        List<LauncherApp> discoveredApps = new ArrayList<>(uniqueApps.values());
         Collections.sort(discoveredApps, new Comparator<LauncherApp>() {
             @Override
             public int compare(LauncherApp first, LauncherApp second) {
@@ -223,40 +273,151 @@ public class MainActivity extends Activity {
             }
         });
 
-        homeApps.clear();
-        for (int index = 0; index < APP_ALIASES.length; index++) {
+        allApps.clear();
+        List<LauncherApp> pinnedApps = new ArrayList<>();
+        for (int index = 0; index < PINNED_ALIASES.length; index++) {
             for (LauncherApp app : discoveredApps) {
-                if (matchesAny(app.label.toLowerCase(Locale.getDefault()), APP_ALIASES[index])
+                if (matchesAny(app.label.toLowerCase(Locale.getDefault()), PINNED_ALIASES[index])
                         || matchesAny(app.packageName.toLowerCase(Locale.getDefault()),
-                        APP_ALIASES[index])) {
-                    app.iconResource = APP_ICONS[index];
-                    homeApps.add(app);
+                        PINNED_ALIASES[index])) {
+                    if (!pinnedApps.contains(app)) {
+                        pinnedApps.add(app);
+                    }
                     break;
                 }
             }
         }
+        allApps.addAll(pinnedApps);
+        for (LauncherApp app : discoveredApps) {
+            if (!allApps.contains(app)) {
+                allApps.add(app);
+            }
+        }
+        currentPage = 0;
         renderApps(searchField == null ? "" : searchField.getText().toString());
     }
 
     private void renderApps(String filter) {
-        if (appRow == null) {
+        if (appGrid == null) {
             return;
         }
-        appRow.removeAllViews();
+        appGrid.removeAllViews();
         String normalizedFilter = filter.trim().toLowerCase(Locale.getDefault());
-        int shown = 0;
-        for (LauncherApp app : homeApps) {
-            if (!app.label.toLowerCase(Locale.getDefault()).contains(normalizedFilter)) {
-                continue;
+        List<LauncherApp> filteredApps = new ArrayList<>();
+        for (LauncherApp app : allApps) {
+            if (app.label.toLowerCase(Locale.getDefault()).contains(normalizedFilter)
+                    || app.packageName.toLowerCase(Locale.getDefault()).contains(normalizedFilter)) {
+                filteredApps.add(app);
             }
-            appRow.addView(createAppTile(app), new LinearLayout.LayoutParams(0,
-                    LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-            shown++;
         }
-        emptyMessage.setVisibility(shown == 0 ? View.VISIBLE : View.GONE);
-        emptyMessage.setText(homeApps.isEmpty()
-                ? "No se encontraron las apps solicitadas"
-                : "Sin resultados");
+
+        int pageCount = Math.max(1, (filteredApps.size() + APPS_PER_PAGE - 1) / APPS_PER_PAGE);
+        if (currentPage >= pageCount) {
+            currentPage = pageCount - 1;
+        }
+        int start = currentPage * APPS_PER_PAGE;
+        int end = Math.min(start + APPS_PER_PAGE, filteredApps.size());
+
+        for (int rowIndex = 0; rowIndex < 2; rowIndex++) {
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            appGrid.addView(row, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
+
+            for (int column = 0; column < 3; column++) {
+                int appIndex = start + rowIndex * 3 + column;
+                if (appIndex < end) {
+                    row.addView(createAppTile(filteredApps.get(appIndex)),
+                            new LinearLayout.LayoutParams(0,
+                                    LinearLayout.LayoutParams.MATCH_PARENT, 1));
+                } else {
+                    row.addView(new View(this), new LinearLayout.LayoutParams(0,
+                            LinearLayout.LayoutParams.MATCH_PARENT, 1));
+                }
+            }
+        }
+
+        emptyMessage.setVisibility(filteredApps.isEmpty() ? View.VISIBLE : View.GONE);
+        emptyMessage.setText(normalizedFilter.length() > 0
+                ? "No se encontraron aplicaciones"
+                : "No hay aplicaciones disponibles");
+        pageControls.setVisibility(filteredApps.size() > APPS_PER_PAGE ? View.VISIBLE : View.GONE);
+        renderPageControls(pageCount);
+    }
+
+    private void renderPageControls(int pageCount) {
+        pageControls.removeAllViews();
+        TextView previous = createPageButton("‹", "Página anterior");
+        previous.setEnabled(currentPage > 0);
+        previous.setAlpha(currentPage > 0 ? 1f : 0.4f);
+        previous.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                changePage(-1);
+            }
+        });
+        pageControls.addView(previous, new LinearLayout.LayoutParams(dp(48),
+                LinearLayout.LayoutParams.MATCH_PARENT));
+
+        pageIndicator = new TextView(this);
+        pageIndicator.setText((currentPage + 1) + " / " + pageCount);
+        pageIndicator.setTextColor(WHITE);
+        pageIndicator.setTextSize(12);
+        pageIndicator.setGravity(Gravity.CENTER);
+        pageControls.addView(pageIndicator, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.MATCH_PARENT, 1));
+
+        TextView next = createPageButton("›", "Página siguiente");
+        next.setEnabled(currentPage + 1 < pageCount);
+        next.setAlpha(currentPage + 1 < pageCount ? 1f : 0.4f);
+        next.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                changePage(1);
+            }
+        });
+        pageControls.addView(next, new LinearLayout.LayoutParams(dp(48),
+                LinearLayout.LayoutParams.MATCH_PARENT));
+    }
+
+    private TextView createPageButton(String symbol, String description) {
+        TextView button = new TextView(this);
+        button.setText(symbol);
+        button.setTextColor(WHITE);
+        button.setTextSize(25);
+        button.setGravity(Gravity.CENTER);
+        button.setFocusable(true);
+        button.setClickable(true);
+        button.setContentDescription(description);
+        return button;
+    }
+
+    private boolean changePage(int offset) {
+        if (searchField == null) {
+            return false;
+        }
+        List<LauncherApp> filteredApps = getFilteredApps(searchField.getText().toString());
+        int pageCount = Math.max(1, (filteredApps.size() + APPS_PER_PAGE - 1) / APPS_PER_PAGE);
+        int nextPage = currentPage + offset;
+        if (nextPage < 0 || nextPage >= pageCount) {
+            return false;
+        }
+        currentPage = nextPage;
+        renderApps(searchField.getText().toString());
+        return true;
+    }
+
+    private List<LauncherApp> getFilteredApps(String filter) {
+        String normalizedFilter = filter.trim().toLowerCase(Locale.getDefault());
+        List<LauncherApp> filteredApps = new ArrayList<>();
+        for (LauncherApp app : allApps) {
+            if (app.label.toLowerCase(Locale.getDefault()).contains(normalizedFilter)
+                    || app.packageName.toLowerCase(Locale.getDefault()).contains(normalizedFilter)) {
+                filteredApps.add(app);
+            }
+        }
+        return filteredApps;
     }
 
     private View createAppTile(final LauncherApp app) {
@@ -269,9 +430,9 @@ public class MainActivity extends Activity {
         tile.setContentDescription(app.label);
 
         ImageView icon = new ImageView(this);
-        icon.setImageResource(app.iconResource);
+        icon.setImageDrawable(app.icon);
         icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        tile.addView(icon, new LinearLayout.LayoutParams(dp(42), dp(42)));
+        tile.addView(icon, new LinearLayout.LayoutParams(dp(48), dp(48)));
 
         TextView label = new TextView(this);
         label.setText(app.label);
@@ -339,11 +500,12 @@ public class MainActivity extends Activity {
     private static class LauncherApp {
         final String label;
         final String packageName;
-        int iconResource;
+        final android.graphics.drawable.Drawable icon;
 
-        LauncherApp(String label, String packageName) {
+        LauncherApp(String label, String packageName, android.graphics.drawable.Drawable icon) {
             this.label = label;
             this.packageName = packageName;
+            this.icon = icon;
         }
     }
 }
