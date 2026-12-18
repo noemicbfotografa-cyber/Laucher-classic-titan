@@ -46,7 +46,8 @@ public class MainActivity extends Activity {
             "com.titan.launcher",
             "com.titan.classiclauncher",
             "com.titan.classiclauncher.v15",
-            "com.titan.classiclauncher.v16"
+            "com.titan.classiclauncher.v16",
+            "com.titan.classiclauncher.v17"
     };
     private static final String[][] PINNED_ALIASES = {
             {"phone", "telephone", "teléfono", "telefono", "dialer", "calls",
