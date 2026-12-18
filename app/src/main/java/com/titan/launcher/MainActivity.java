@@ -37,6 +37,7 @@ import java.util.Map;
 public class MainActivity extends Activity {
     private static final int WHITE = Color.WHITE;
     private static final int APPS_PER_PAGE = 6;
+    private static final String PREVIOUS_PACKAGE = "com.titan.launcher";
     private static final String[][] PINNED_ALIASES = {
             {"phone", "telephone", "teléfono", "telefono", "dialer", "calls",
                     "com.android.dialer", "com.android.phone"},
@@ -260,6 +261,7 @@ public class MainActivity extends Activity {
                     result.activityInfo.packageName,
                     result.loadIcon(packageManager));
             if (!app.packageName.equals(getPackageName())
+                    && !app.packageName.equals(PREVIOUS_PACKAGE)
                     && !uniqueApps.containsKey(app.packageName)) {
                 uniqueApps.put(app.packageName, app);
             }
