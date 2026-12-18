@@ -25,6 +25,12 @@ jobs:
         run: sdkmanager "platforms;android-28" "build-tools;35.0.0"
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
+      - name: Verify legacy APK signature
+        run: |
+          apksigner="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          "$apksigner" verify --verbose app/build/outputs/apk/debug/app-debug.apk | tee signature.txt
+          grep -q "Verified using v1 scheme (JAR signing): true" signature.txt
+          grep -q "Verified using v2 scheme (APK Signature Scheme v2): false" signature.txt
       - uses: actions/upload-artifact@v4
         with:
           name: TitanLauncher-debug-apk
