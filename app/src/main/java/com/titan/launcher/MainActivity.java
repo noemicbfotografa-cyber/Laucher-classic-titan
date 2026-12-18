@@ -47,7 +47,9 @@ public class MainActivity extends Activity {
             {"chrome", "com.android.chrome"}
     };
     private final List<LauncherApp> allApps = new ArrayList<>();
+    private final List<LauncherApp> dockApps = new ArrayList<>();
     private LinearLayout appGrid;
+    private LinearLayout appArea;
     private LinearLayout pageControls;
     private TextView pageIndicator;
     private TextView emptyMessage;
@@ -160,6 +162,8 @@ public class MainActivity extends Activity {
         searchField.setInputType(InputType.TYPE_CLASS_TEXT);
         searchField.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         searchField.setTextSize(14);
+        searchField.setFocusable(true);
+        searchField.setFocusableInTouchMode(true);
         searchField.setHint("Buscar aplicaciones");
         searchField.setHintTextColor(Color.rgb(100, 105, 110));
         searchField.setTextColor(Color.rgb(32, 36, 40));
@@ -189,8 +193,9 @@ public class MainActivity extends Activity {
         searchParams.topMargin = dp(18);
         page.addView(searchBar, searchParams);
 
-        LinearLayout appArea = new LinearLayout(this);
+        appArea = new LinearLayout(this);
         appArea.setOrientation(LinearLayout.VERTICAL);
+        appArea.setVisibility(View.GONE);
         appGrid = new LinearLayout(this);
         appGrid.setOrientation(LinearLayout.VERTICAL);
         appArea.addView(appGrid, new LinearLayout.LayoutParams(
@@ -217,6 +222,20 @@ public class MainActivity extends Activity {
         page.addView(appArea, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
 
+        LinearLayout dock = new LinearLayout(this);
+        dock.setGravity(Gravity.CENTER);
+        dock.setOrientation(LinearLayout.HORIZONTAL);
+        dock.setPadding(dp(6), dp(5), dp(6), dp(5));
+        dock.setBackground(roundRect(0xCC20252B, dp(18)));
+        LinearLayout.LayoutParams dockParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(88));
+        dockParams.topMargin = dp(6);
+        page.addView(dock, dockParams);
+        for (int index = 0; index < 4; index++) {
+            dock.addView(createDockTile(index), new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.MATCH_PARENT, 1));
+        }
+
         searchField.addTextChangedListener(new TextWatcher() {
             @Override
             public void beforeTextChanged(CharSequence value, int start, int count, int after) { }
@@ -235,7 +254,7 @@ public class MainActivity extends Activity {
             @Override
             public boolean onEditorAction(TextView view, int actionId, KeyEvent event) {
                 renderApps(searchField.getText().toString());
-                return false;
+                return true;
             }
         });
 
@@ -276,24 +295,19 @@ public class MainActivity extends Activity {
         });
 
         allApps.clear();
-        List<LauncherApp> pinnedApps = new ArrayList<>();
+        allApps.addAll(discoveredApps);
+        dockApps.clear();
         for (int index = 0; index < PINNED_ALIASES.length; index++) {
+            LauncherApp pinnedApp = null;
             for (LauncherApp app : discoveredApps) {
                 if (matchesAny(app.label.toLowerCase(Locale.getDefault()), PINNED_ALIASES[index])
                         || matchesAny(app.packageName.toLowerCase(Locale.getDefault()),
                         PINNED_ALIASES[index])) {
-                    if (!pinnedApps.contains(app)) {
-                        pinnedApps.add(app);
-                    }
+                    pinnedApp = app;
                     break;
                 }
             }
-        }
-        allApps.addAll(pinnedApps);
-        for (LauncherApp app : discoveredApps) {
-            if (!allApps.contains(app)) {
-                allApps.add(app);
-            }
+            dockApps.add(pinnedApp);
         }
         currentPage = 0;
         renderApps(searchField == null ? "" : searchField.getText().toString());
@@ -305,10 +319,16 @@ public class MainActivity extends Activity {
         }
         appGrid.removeAllViews();
         String normalizedFilter = filter.trim().toLowerCase(Locale.getDefault());
+        if (normalizedFilter.isEmpty()) {
+            appArea.setVisibility(View.GONE);
+            return;
+        }
+        appArea.setVisibility(View.VISIBLE);
         List<LauncherApp> filteredApps = new ArrayList<>();
         for (LauncherApp app : allApps) {
-            if (app.label.toLowerCase(Locale.getDefault()).contains(normalizedFilter)
-                    || app.packageName.toLowerCase(Locale.getDefault()).contains(normalizedFilter)) {
+            if (!isDockApp(app)
+                    && (app.label.toLowerCase(Locale.getDefault()).contains(normalizedFilter)
+                    || app.packageName.toLowerCase(Locale.getDefault()).contains(normalizedFilter))) {
                 filteredApps.add(app);
             }
         }
@@ -414,8 +434,9 @@ public class MainActivity extends Activity {
         String normalizedFilter = filter.trim().toLowerCase(Locale.getDefault());
         List<LauncherApp> filteredApps = new ArrayList<>();
         for (LauncherApp app : allApps) {
-            if (app.label.toLowerCase(Locale.getDefault()).contains(normalizedFilter)
-                    || app.packageName.toLowerCase(Locale.getDefault()).contains(normalizedFilter)) {
+            if (!isDockApp(app)
+                    && (app.label.toLowerCase(Locale.getDefault()).contains(normalizedFilter)
+                    || app.packageName.toLowerCase(Locale.getDefault()).contains(normalizedFilter))) {
                 filteredApps.add(app);
             }
         }
@@ -456,6 +477,197 @@ public class MainActivity extends Activity {
             }
         });
         return tile;
+    }
+
+    private View createDockTile(final int index) {
+        final String[] labels = {"Teléfono", "Mensajes", "Cámara", "Chrome"};
+        LinearLayout tile = new LinearLayout(this);
+        tile.setOrientation(LinearLayout.VERTICAL);
+        tile.setGravity(Gravity.CENTER);
+        tile.setFocusable(true);
+        tile.setClickable(true);
+        tile.setContentDescription(labels[index]);
+
+        tile.addView(new DockIconView(index), new LinearLayout.LayoutParams(dp(46), dp(46)));
+
+        TextView label = new TextView(this);
+        label.setText(labels[index]);
+        label.setTextColor(WHITE);
+        label.setTextSize(9);
+        label.setGravity(Gravity.CENTER);
+        label.setSingleLine(true);
+        label.setShadowLayer(dp(2), 0, dp(1), Color.BLACK);
+        tile.addView(label, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(20)));
+
+        tile.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                launchDockApp(index, findDockApp(index));
+            }
+        });
+        return tile;
+    }
+
+    private final class DockIconView extends View {
+        private final int index;
+        private final android.graphics.Paint paint =
+                new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.RectF bounds = new android.graphics.RectF();
+
+        DockIconView(int index) {
+            super(MainActivity.this);
+            this.index = index;
+        }
+
+        @Override
+        protected void onDraw(android.graphics.Canvas canvas) {
+            super.onDraw(canvas);
+            float scale = Math.min(getWidth(), getHeight()) / 100f;
+            canvas.save();
+            canvas.scale(scale, scale);
+            switch (index) {
+                case 0:
+                    drawPhoneIcon(canvas);
+                    break;
+                case 1:
+                    drawMessagesIcon(canvas);
+                    break;
+                case 2:
+                    drawCameraIcon(canvas);
+                    break;
+                default:
+                    drawChromeIcon(canvas);
+                    break;
+            }
+            canvas.restore();
+        }
+
+        private void drawPhoneIcon(android.graphics.Canvas canvas) {
+            drawBackground(canvas, Color.rgb(26, 115, 232));
+            paint.setColor(WHITE);
+            android.graphics.Path handset = new android.graphics.Path();
+            handset.moveTo(29, 21);
+            handset.quadTo(24, 19, 21, 25);
+            handset.lineTo(17, 33);
+            handset.quadTo(15, 37, 18, 43);
+            handset.quadTo(31, 67, 57, 81);
+            handset.quadTo(63, 84, 67, 81);
+            handset.lineTo(75, 76);
+            handset.quadTo(80, 72, 76, 67);
+            handset.lineTo(65, 56);
+            handset.quadTo(62, 53, 58, 56);
+            handset.lineTo(51, 61);
+            handset.quadTo(40, 55, 35, 44);
+            handset.lineTo(40, 37);
+            handset.quadTo(43, 33, 39, 29);
+            handset.close();
+            canvas.drawPath(handset, paint);
+        }
+
+        private void drawMessagesIcon(android.graphics.Canvas canvas) {
+            drawBackground(canvas, Color.rgb(11, 87, 208));
+            paint.setColor(WHITE);
+            bounds.set(16, 22, 84, 69);
+            canvas.drawRoundRect(bounds, 15, 15, paint);
+            android.graphics.Path tail = new android.graphics.Path();
+            tail.moveTo(25, 62);
+            tail.lineTo(18, 82);
+            tail.lineTo(42, 67);
+            tail.close();
+            canvas.drawPath(tail, paint);
+            paint.setColor(Color.rgb(11, 87, 208));
+            for (int x : new int[]{36, 50, 64}) {
+                canvas.drawCircle(x, 45, 3.2f, paint);
+            }
+        }
+
+        private void drawCameraIcon(android.graphics.Canvas canvas) {
+            drawBackground(canvas, Color.rgb(232, 240, 254));
+            paint.setColor(Color.rgb(60, 64, 67));
+            bounds.set(13, 30, 87, 78);
+            canvas.drawRoundRect(bounds, 10, 10, paint);
+            bounds.set(31, 23, 55, 34);
+            canvas.drawRoundRect(bounds, 4, 4, paint);
+            paint.setColor(Color.rgb(154, 160, 166));
+            canvas.drawCircle(51, 55, 20, paint);
+            paint.setColor(Color.rgb(26, 115, 232));
+            canvas.drawCircle(51, 55, 15, paint);
+            paint.setColor(Color.rgb(210, 227, 252));
+            canvas.drawCircle(51, 55, 7, paint);
+            paint.setColor(Color.rgb(251, 188, 4));
+            canvas.drawCircle(24, 40, 3, paint);
+        }
+
+        private void drawChromeIcon(android.graphics.Canvas canvas) {
+            drawBackground(canvas, WHITE);
+            bounds.set(8, 8, 92, 92);
+            paint.setColor(Color.rgb(52, 168, 83));
+            canvas.drawArc(bounds, -30, 120, true, paint);
+            paint.setColor(Color.rgb(251, 188, 4));
+            canvas.drawArc(bounds, 90, 120, true, paint);
+            paint.setColor(Color.rgb(234, 67, 53));
+            canvas.drawArc(bounds, 210, 120, true, paint);
+            paint.setColor(WHITE);
+            canvas.drawCircle(50, 50, 22, paint);
+            paint.setColor(Color.rgb(66, 133, 244));
+            canvas.drawCircle(50, 50, 18, paint);
+        }
+
+        private void drawBackground(android.graphics.Canvas canvas, int color) {
+            paint.setColor(color);
+            bounds.set(4, 4, 96, 96);
+            canvas.drawRoundRect(bounds, 27, 27, paint);
+        }
+    }
+
+    private LauncherApp findDockApp(int index) {
+        if (index >= 0 && index < dockApps.size()) {
+            return dockApps.get(index);
+        }
+        return null;
+    }
+
+    private boolean isDockApp(LauncherApp app) {
+        for (LauncherApp dockApp : dockApps) {
+            if (dockApp != null && dockApp.packageName.equals(app.packageName)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void launchDockApp(int index, LauncherApp app) {
+        if (app != null) {
+            launchApp(app);
+            return;
+        }
+
+        Intent intent;
+        switch (index) {
+            case 0:
+                intent = new Intent(Intent.ACTION_DIAL);
+                break;
+            case 1:
+                intent = new Intent(Intent.ACTION_SENDTO,
+                        android.net.Uri.parse("smsto:"));
+                break;
+            case 2:
+                intent = new Intent("android.media.action.IMAGE_CAPTURE");
+                break;
+            case 3:
+                intent = getPackageManager().getLaunchIntentForPackage("com.android.chrome");
+                if (intent == null) {
+                    intent = new Intent(Intent.ACTION_VIEW,
+                            android.net.Uri.parse("https://www.google.com"));
+                }
+                break;
+            default:
+                return;
+        }
+        if (intent.resolveActivity(getPackageManager()) != null) {
+            startActivity(intent);
+        }
     }
 
     private boolean matchesAny(String value, String[] candidates) {
