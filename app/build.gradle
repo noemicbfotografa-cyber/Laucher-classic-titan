@@ -9,7 +9,7 @@ android {
     defaultConfig {
         applicationId "com.titan.launcher"
         minSdk 18
-        targetSdk 28
+        targetSdk 18
         versionCode 1
         versionName "1.0"
     }
