@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -47,7 +48,8 @@ public class MainActivity extends Activity {
             "com.titan.classiclauncher",
             "com.titan.classiclauncher.v15",
             "com.titan.classiclauncher.v16",
-            "com.titan.classiclauncher.v17"
+            "com.titan.classiclauncher.v17",
+            "com.titan.classiclauncher.v18"
     };
     private static final String[][] PINNED_ALIASES = {
             {"phone", "telephone", "teléfono", "telefono", "dialer", "calls",
@@ -336,7 +338,20 @@ public class MainActivity extends Activity {
 
         screen.addView(page, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-        setContentView(screen);
+
+        final FrameLayout content = new FrameLayout(this);
+        content.addView(screen, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        content.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override
+            public void onLayoutChange(View view, int left, int top, int right, int bottom,
+                                       int oldLeft, int oldTop, int oldRight, int oldBottom) {
+                boolean landscape = getResources().getConfiguration().orientation
+                        == Configuration.ORIENTATION_LANDSCAPE;
+                screen.setRotation(landscape ? 90f : 0f);
+            }
+        });
+        setContentView(content);
     }
 
     private void loadApps() {
