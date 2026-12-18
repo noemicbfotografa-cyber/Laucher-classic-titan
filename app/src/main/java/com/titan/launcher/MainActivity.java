@@ -8,7 +8,6 @@ import android.content.pm.ResolveInfo;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -18,7 +17,6 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.EditText;
 import android.widget.FrameLayout;
-import android.widget.GridLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -32,11 +30,24 @@ import java.util.List;
 import java.util.Locale;
 
 public class MainActivity extends Activity {
-    private static final int BACKGROUND = Color.rgb(17, 24, 32);
     private static final int WHITE = Color.WHITE;
+    private static final String[][] APP_ALIASES = {
+            {"phone", "telephone", "teléfono", "telefono", "dialer", "calls",
+                    "com.android.dialer", "com.android.phone"},
+            {"messages", "message", "mensaj", "sms", "bbm", "com.android.mms",
+                    "com.google.android.apps.messaging"},
+            {"camera", "cámara", "camara", "com.android.camera"},
+            {"chrome", "com.android.chrome"}
+    };
+    private static final int[] APP_ICONS = {
+            R.drawable.android17_phone,
+            R.drawable.android17_messages,
+            R.drawable.android17_camera,
+            R.drawable.android17_chrome
+    };
 
     private final List<LauncherApp> homeApps = new ArrayList<>();
-    private GridLayout appGrid;
+    private LinearLayout appRow;
     private TextView emptyMessage;
     private EditText searchField;
     private TextView clock;
@@ -55,10 +66,6 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        if (Build.VERSION.SDK_INT >= 21) {
-            getWindow().setStatusBarColor(BACKGROUND);
-            getWindow().setNavigationBarColor(BACKGROUND);
-        }
         buildHomeScreen();
         loadApps();
         updateBatteryLevel();
@@ -70,7 +77,7 @@ public class MainActivity extends Activity {
         clockHandler.removeCallbacks(clockTick);
         clockTick.run();
         updateBatteryLevel();
-        if (appGrid != null) {
+        if (appRow != null) {
             loadApps();
         }
     }
@@ -155,12 +162,13 @@ public class MainActivity extends Activity {
         page.addView(searchBar, searchParams);
 
         FrameLayout appArea = new FrameLayout(this);
-        appGrid = new GridLayout(this);
-        appGrid.setColumnCount(4);
-        FrameLayout.LayoutParams gridParams = new FrameLayout.LayoutParams(
+        appRow = new LinearLayout(this);
+        appRow.setGravity(Gravity.CENTER);
+        appRow.setOrientation(LinearLayout.HORIZONTAL);
+        FrameLayout.LayoutParams rowParams = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM);
-        appArea.addView(appGrid, gridParams);
+        appArea.addView(appRow, rowParams);
 
         emptyMessage = new TextView(this);
         emptyMessage.setTextColor(WHITE);
@@ -199,11 +207,13 @@ public class MainActivity extends Activity {
         List<LauncherApp> discoveredApps = new ArrayList<>();
 
         for (ResolveInfo result : results) {
+            if (result.activityInfo == null) {
+                continue;
+            }
             CharSequence label = result.loadLabel(packageManager);
             discoveredApps.add(new LauncherApp(
                     label == null ? result.activityInfo.packageName : label.toString(),
-                    result.activityInfo.packageName,
-                    result.loadIcon(packageManager)));
+                    result.activityInfo.packageName));
         }
         Collections.sort(discoveredApps, new Comparator<LauncherApp>() {
             @Override
@@ -214,27 +224,13 @@ public class MainActivity extends Activity {
         });
 
         homeApps.clear();
-        String[][] requestedApps = {
-                {"phone", "telephone", "teléfono", "telefono", "dialer", "calls",
-                        "com.android.dialer", "com.android.phone"},
-                {"messages", "message", "mensaj", "sms", "bbm", "com.android.mms",
-                        "com.google.android.apps.messaging"},
-                {"camera", "cámara", "camara", "com.android.camera"},
-                {"chrome", "com.android.chrome"}
-        };
-        int[] requestedIconIds = {
-                R.drawable.android17_phone,
-                R.drawable.android17_messages,
-                R.drawable.android17_camera,
-                R.drawable.android17_chrome
-        };
-        for (int index = 0; index < requestedApps.length; index++) {
-            String[] aliases = requestedApps[index];
+        for (int index = 0; index < APP_ALIASES.length; index++) {
             for (LauncherApp app : discoveredApps) {
-                if (matchesAny(app.label.toLowerCase(Locale.getDefault()), aliases)
-                        || matchesAny(app.packageName.toLowerCase(Locale.getDefault()), aliases)) {
-                    homeApps.add(new LauncherApp(app.label, app.packageName,
-                            getResources().getDrawable(requestedIconIds[index])));
+                if (matchesAny(app.label.toLowerCase(Locale.getDefault()), APP_ALIASES[index])
+                        || matchesAny(app.packageName.toLowerCase(Locale.getDefault()),
+                        APP_ALIASES[index])) {
+                    app.iconResource = APP_ICONS[index];
+                    homeApps.add(app);
                     break;
                 }
             }
@@ -243,39 +239,39 @@ public class MainActivity extends Activity {
     }
 
     private void renderApps(String filter) {
-        if (appGrid == null) {
+        if (appRow == null) {
             return;
         }
-        appGrid.removeAllViews();
+        appRow.removeAllViews();
         String normalizedFilter = filter.trim().toLowerCase(Locale.getDefault());
         int shown = 0;
         for (LauncherApp app : homeApps) {
             if (!app.label.toLowerCase(Locale.getDefault()).contains(normalizedFilter)) {
                 continue;
             }
-            appGrid.addView(createAppTile(app), createTileParams());
+            appRow.addView(createAppTile(app), new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1));
             shown++;
         }
         emptyMessage.setVisibility(shown == 0 ? View.VISIBLE : View.GONE);
         emptyMessage.setText(homeApps.isEmpty()
-                ? "Instala las apps de llamada, mensajes, cámara y Chrome"
+                ? "No se encontraron las apps solicitadas"
                 : "Sin resultados");
     }
 
-    private View createAppTile(LauncherApp app) {
+    private View createAppTile(final LauncherApp app) {
         LinearLayout tile = new LinearLayout(this);
         tile.setOrientation(LinearLayout.VERTICAL);
         tile.setGravity(Gravity.CENTER);
         tile.setPadding(dp(3), dp(4), dp(3), dp(5));
-        tile.setBackground(selectableBackground());
         tile.setFocusable(true);
+        tile.setClickable(true);
         tile.setContentDescription(app.label);
 
         ImageView icon = new ImageView(this);
-        icon.setImageDrawable(app.icon);
+        icon.setImageResource(app.iconResource);
         icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dp(42), dp(42));
-        tile.addView(icon, iconParams);
+        tile.addView(icon, new LinearLayout.LayoutParams(dp(42), dp(42)));
 
         TextView label = new TextView(this);
         label.setText(app.label);
@@ -290,7 +286,12 @@ public class MainActivity extends Activity {
         labelParams.topMargin = dp(4);
         tile.addView(label, labelParams);
 
-        tile.setOnClickListener(view -> launchApp(app));
+        tile.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                launchApp(app);
+            }
+        });
         return tile;
     }
 
@@ -306,23 +307,8 @@ public class MainActivity extends Activity {
     private void launchApp(LauncherApp app) {
         Intent launchIntent = getPackageManager().getLaunchIntentForPackage(app.packageName);
         if (launchIntent != null) {
-            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             startActivity(launchIntent);
         }
-    }
-
-    private GridLayout.LayoutParams createTileParams() {
-        GridLayout.LayoutParams params = new GridLayout.LayoutParams();
-        params.width = 0;
-        params.height = GridLayout.LayoutParams.WRAP_CONTENT;
-        params.columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f);
-        return params;
-    }
-
-    private android.graphics.drawable.Drawable selectableBackground() {
-        android.util.TypedValue value = new android.util.TypedValue();
-        getTheme().resolveAttribute(android.R.attr.selectableItemBackground, value, true);
-        return getResources().getDrawable(value.resourceId);
     }
 
     private GradientDrawable roundRect(int color, int radius) {
@@ -353,12 +339,11 @@ public class MainActivity extends Activity {
     private static class LauncherApp {
         final String label;
         final String packageName;
-        final android.graphics.drawable.Drawable icon;
+        int iconResource;
 
-        LauncherApp(String label, String packageName, android.graphics.drawable.Drawable icon) {
+        LauncherApp(String label, String packageName) {
             this.label = label;
             this.packageName = packageName;
-            this.icon = icon;
         }
     }
 }
