@@ -1,6 +1,6 @@
 # Titan Launcher
 
-Titan Launcher is a square-screen Android home screen for BlackBerry Classic, styled with the supplied Titan 2 Elite wallpaper. A fixed bottom dock contains only Phone, Messages, Camera, and Chrome, with crisp custom icons. Search displays matching installed apps separately and excludes the dock shortcuts. It targets minimum API 17 and DEX 035, and signs with the legacy v1 scheme for BlackBerry's Android Runtime. Version 1.5 installs alongside earlier debug-signed packages so it does not conflict with their changing debug certificates.
+Titan Launcher is a square-screen Android home screen for BlackBerry Classic, styled with the supplied Titan 2 Elite wallpaper. A fixed bottom dock contains only Phone, Messages, Camera, and Chrome, with crisp custom icons. Tapping the search bar opens the keyboard; search filters launcher activities and installed packages, normalizes accents, and displays results separately from the dock. App shortcuts launch their explicit activity where available and fall back to Android's dial, messaging, camera, or browser actions. It targets minimum API 17 and DEX 035, and signs with the legacy v1 scheme for BlackBerry's Android Runtime. Version 1.6 installs alongside earlier debug-signed packages so it does not conflict with their changing debug certificates.
 
 ## Build
 

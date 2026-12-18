@@ -8,12 +8,14 @@ import android.content.pm.ResolveInfo;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
+import android.view.inputmethod.InputMethodManager;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.inputmethod.EditorInfo;
@@ -23,7 +25,9 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
+import java.text.Normalizer;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -41,10 +45,10 @@ public class MainActivity extends Activity {
     private static final String[][] PINNED_ALIASES = {
             {"phone", "telephone", "teléfono", "telefono", "dialer", "calls",
                     "com.android.dialer", "com.android.phone"},
-            {"messages", "message", "mensaj", "sms", "bbm", "com.android.mms",
-                    "com.google.android.apps.messaging"},
-            {"camera", "cámara", "camara", "com.android.camera"},
-            {"chrome", "com.android.chrome"}
+            {"messages", "message", "mensaj", "messaging", "sms", "bbm", "com.android.mms",
+                    "com.android.messaging", "com.google.android.apps.messaging"},
+            {"camera", "cámara", "camara", "com.android.camera", "com.android.camera2"},
+            {"chrome", "com.android.chrome", "com.google.android.apps.chrome"}
     };
     private final List<LauncherApp> allApps = new ArrayList<>();
     private final List<LauncherApp> dockApps = new ArrayList<>();
@@ -160,7 +164,6 @@ public class MainActivity extends Activity {
         searchField = new EditText(this);
         searchField.setSingleLine(true);
         searchField.setInputType(InputType.TYPE_CLASS_TEXT);
-        searchField.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         searchField.setTextSize(14);
         searchField.setFocusable(true);
         searchField.setFocusableInTouchMode(true);
@@ -169,8 +172,27 @@ public class MainActivity extends Activity {
         searchField.setTextColor(Color.rgb(32, 36, 40));
         searchField.setPadding(dp(10), 0, dp(6), 0);
         searchField.setBackgroundColor(Color.TRANSPARENT);
+        searchField.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         searchBar.addView(searchField, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.MATCH_PARENT, 1));
+        searchBar.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                focusSearchField();
+            }
+        });
+        searchField.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                focusSearchField();
+            }
+        });
+        searchMark.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                focusSearchField();
+            }
+        });
 
         final TextView clearSearch = new TextView(this);
         clearSearch.setText("×");
@@ -271,19 +293,34 @@ public class MainActivity extends Activity {
         Map<String, LauncherApp> uniqueApps = new LinkedHashMap<>();
 
         for (ResolveInfo result : results) {
-            if (result.activityInfo == null) {
+            LauncherApp app = createLauncherApp(result);
+            if (app == null) {
                 continue;
             }
-            CharSequence label = result.loadLabel(packageManager);
-            LauncherApp app = new LauncherApp(
-                    label == null ? result.activityInfo.packageName : label.toString(),
-                    result.activityInfo.packageName,
-                    result.loadIcon(packageManager));
             if (!app.packageName.equals(getPackageName())
                     && !app.packageName.equals(PREVIOUS_PACKAGE)
                     && !uniqueApps.containsKey(app.packageName)) {
                 uniqueApps.put(app.packageName, app);
             }
+        }
+
+        for (android.content.pm.ApplicationInfo installed
+                : packageManager.getInstalledApplications(0)) {
+            if (installed.packageName.equals(getPackageName())
+                    || installed.packageName.equals(PREVIOUS_PACKAGE)
+                    || uniqueApps.containsKey(installed.packageName)) {
+                continue;
+            }
+            Intent launchIntent = packageManager.getLaunchIntentForPackage(installed.packageName);
+            if (launchIntent == null || launchIntent.getComponent() == null) {
+                continue;
+            }
+            CharSequence label = packageManager.getApplicationLabel(installed);
+            uniqueApps.put(installed.packageName, new LauncherApp(
+                    label == null ? installed.packageName : label.toString(),
+                    installed.packageName,
+                    launchIntent.getComponent().getClassName(),
+                    packageManager.getApplicationIcon(installed)));
         }
         List<LauncherApp> discoveredApps = new ArrayList<>(uniqueApps.values());
         Collections.sort(discoveredApps, new Comparator<LauncherApp>() {
@@ -300,8 +337,8 @@ public class MainActivity extends Activity {
         for (int index = 0; index < PINNED_ALIASES.length; index++) {
             LauncherApp pinnedApp = null;
             for (LauncherApp app : discoveredApps) {
-                if (matchesAny(app.label.toLowerCase(Locale.getDefault()), PINNED_ALIASES[index])
-                        || matchesAny(app.packageName.toLowerCase(Locale.getDefault()),
+                if (matchesAny(normalizeSearchText(app.label), PINNED_ALIASES[index])
+                        || matchesAny(normalizeSearchText(app.packageName),
                         PINNED_ALIASES[index])) {
                     pinnedApp = app;
                     break;
@@ -318,7 +355,7 @@ public class MainActivity extends Activity {
             return;
         }
         appGrid.removeAllViews();
-        String normalizedFilter = filter.trim().toLowerCase(Locale.getDefault());
+        String normalizedFilter = normalizeSearchText(filter);
         if (normalizedFilter.isEmpty()) {
             appArea.setVisibility(View.GONE);
             return;
@@ -326,9 +363,7 @@ public class MainActivity extends Activity {
         appArea.setVisibility(View.VISIBLE);
         List<LauncherApp> filteredApps = new ArrayList<>();
         for (LauncherApp app : allApps) {
-            if (!isDockApp(app)
-                    && (app.label.toLowerCase(Locale.getDefault()).contains(normalizedFilter)
-                    || app.packageName.toLowerCase(Locale.getDefault()).contains(normalizedFilter))) {
+            if (!isDockApp(app) && matchesSearch(app, normalizedFilter)) {
                 filteredApps.add(app);
             }
         }
@@ -361,9 +396,7 @@ public class MainActivity extends Activity {
         }
 
         emptyMessage.setVisibility(filteredApps.isEmpty() ? View.VISIBLE : View.GONE);
-        emptyMessage.setText(normalizedFilter.length() > 0
-                ? "No se encontraron aplicaciones"
-                : "No hay aplicaciones disponibles");
+        emptyMessage.setText("No se encontraron aplicaciones");
         pageControls.setVisibility(filteredApps.size() > APPS_PER_PAGE ? View.VISIBLE : View.GONE);
         renderPageControls(pageCount);
     }
@@ -431,12 +464,10 @@ public class MainActivity extends Activity {
     }
 
     private List<LauncherApp> getFilteredApps(String filter) {
-        String normalizedFilter = filter.trim().toLowerCase(Locale.getDefault());
+        String normalizedFilter = normalizeSearchText(filter);
         List<LauncherApp> filteredApps = new ArrayList<>();
         for (LauncherApp app : allApps) {
-            if (!isDockApp(app)
-                    && (app.label.toLowerCase(Locale.getDefault()).contains(normalizedFilter)
-                    || app.packageName.toLowerCase(Locale.getDefault()).contains(normalizedFilter))) {
+            if (!isDockApp(app) && matchesSearch(app, normalizedFilter)) {
                 filteredApps.add(app);
             }
         }
@@ -638,51 +669,118 @@ public class MainActivity extends Activity {
     }
 
     private void launchDockApp(int index, LauncherApp app) {
-        if (app != null) {
-            launchApp(app);
+        if (app != null && launchApp(app)) {
             return;
         }
 
-        Intent intent;
         switch (index) {
             case 0:
-                intent = new Intent(Intent.ACTION_DIAL);
-                break;
-            case 1:
-                intent = new Intent(Intent.ACTION_SENDTO,
-                        android.net.Uri.parse("smsto:"));
-                break;
-            case 2:
-                intent = new Intent("android.media.action.IMAGE_CAPTURE");
-                break;
-            case 3:
-                intent = getPackageManager().getLaunchIntentForPackage("com.android.chrome");
-                if (intent == null) {
-                    intent = new Intent(Intent.ACTION_VIEW,
-                            android.net.Uri.parse("https://www.google.com"));
+                if (tryLaunch(new Intent(Intent.ACTION_DIAL))) {
+                    return;
                 }
                 break;
+            case 1:
+                Intent messaging = new Intent(Intent.ACTION_MAIN);
+                messaging.addCategory("android.intent.category.APP_MESSAGING");
+                if (tryLaunch(messaging) || tryLaunch(new Intent(Intent.ACTION_SENDTO,
+                        Uri.parse("smsto:")))) {
+                    return;
+                }
+                break;
+            case 2:
+                Intent camera = new Intent(Intent.ACTION_MAIN);
+                camera.addCategory("android.intent.category.APP_CAMERA");
+                if (tryLaunch(camera)
+                        || tryLaunch(new Intent("android.media.action.IMAGE_CAPTURE"))) {
+                    return;
+                }
+                break;
+            case 3: {
+                String[] browserPackages = {"com.android.chrome",
+                        "com.google.android.apps.chrome", "com.chrome.beta"};
+                for (String packageName : browserPackages) {
+                    Intent browser = getPackageManager().getLaunchIntentForPackage(packageName);
+                    if (tryLaunch(browser)) {
+                        return;
+                    }
+                }
+                if (tryLaunch(new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com")))) {
+                    return;
+                }
+                break;
+            }
             default:
                 return;
         }
-        if (intent.resolveActivity(getPackageManager()) != null) {
+        String[] labels = {"Teléfono", "Mensajes", "Cámara", "Chrome"};
+        Toast.makeText(this, labels[index] + " no está disponible en Android", Toast.LENGTH_LONG).show();
+    }
+
+    private boolean tryLaunch(Intent intent) {
+        if (intent != null && intent.resolveActivity(getPackageManager()) != null) {
             startActivity(intent);
+            return true;
         }
+        return false;
     }
 
     private boolean matchesAny(String value, String[] candidates) {
         for (String candidate : candidates) {
-            if (value.contains(candidate)) {
+            if (value.contains(normalizeSearchText(candidate))) {
                 return true;
             }
         }
         return false;
     }
 
-    private void launchApp(LauncherApp app) {
-        Intent launchIntent = getPackageManager().getLaunchIntentForPackage(app.packageName);
-        if (launchIntent != null) {
+    private boolean matchesSearch(LauncherApp app, String normalizedFilter) {
+        return normalizeSearchText(app.label).contains(normalizedFilter)
+                || normalizeSearchText(app.packageName).contains(normalizedFilter);
+    }
+
+    private String normalizeSearchText(String value) {
+        String decomposed = Normalizer.normalize(value.trim().toLowerCase(Locale.getDefault()),
+                Normalizer.Form.NFD);
+        return decomposed.replaceAll("\\p{InCombiningDiacriticalMarks}+", "");
+    }
+
+    private LauncherApp createLauncherApp(ResolveInfo result) {
+        if (result.activityInfo == null) {
+            return null;
+        }
+        CharSequence label = result.loadLabel(getPackageManager());
+        return new LauncherApp(
+                label == null ? result.activityInfo.packageName : label.toString(),
+                result.activityInfo.packageName,
+                result.activityInfo.name,
+                result.loadIcon(getPackageManager()));
+    }
+
+    private boolean launchApp(LauncherApp app) {
+        Intent launchIntent = null;
+        if (app.activityName != null) {
+            launchIntent = new Intent(Intent.ACTION_MAIN);
+            launchIntent.addCategory(Intent.CATEGORY_LAUNCHER);
+            launchIntent.setClassName(app.packageName, app.activityName);
+        }
+        if (launchIntent == null) {
+            launchIntent = getPackageManager().getLaunchIntentForPackage(app.packageName);
+        }
+        if (launchIntent != null && launchIntent.resolveActivity(getPackageManager()) != null) {
             startActivity(launchIntent);
+            return true;
+        } else {
+            Toast.makeText(this, "No se puede abrir " + app.label, Toast.LENGTH_SHORT).show();
+            return false;
+        }
+    }
+
+    private void focusSearchField() {
+        searchField.requestFocus();
+        InputMethodManager inputMethodManager =
+                (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (inputMethodManager != null) {
+            inputMethodManager.showSoftInput(searchField, InputMethodManager.SHOW_IMPLICIT);
         }
     }
 
@@ -714,11 +812,14 @@ public class MainActivity extends Activity {
     private static class LauncherApp {
         final String label;
         final String packageName;
+        final String activityName;
         final android.graphics.drawable.Drawable icon;
 
-        LauncherApp(String label, String packageName, android.graphics.drawable.Drawable icon) {
+        LauncherApp(String label, String packageName, String activityName,
+                    android.graphics.drawable.Drawable icon) {
             this.label = label;
             this.packageName = packageName;
+            this.activityName = activityName;
             this.icon = icon;
         }
     }
