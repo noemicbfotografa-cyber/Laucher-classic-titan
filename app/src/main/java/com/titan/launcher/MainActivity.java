@@ -42,7 +42,12 @@ import java.util.Map;
 public class MainActivity extends Activity {
     private static final int WHITE = Color.WHITE;
     private static final int APPS_PER_PAGE = 6;
-    private static final String PREVIOUS_PACKAGE = "com.titan.launcher";
+    private static final String[] PREVIOUS_PACKAGES = {
+            "com.titan.launcher",
+            "com.titan.classiclauncher",
+            "com.titan.classiclauncher.v15",
+            "com.titan.classiclauncher.v16"
+    };
     private static final String[][] PINNED_ALIASES = {
             {"phone", "telephone", "teléfono", "telefono", "dialer", "calls",
                     "com.android.dialer", "com.android.phone"},
@@ -58,10 +63,12 @@ public class MainActivity extends Activity {
     private LinearLayout pageControls;
     private TextView pageIndicator;
     private TextView emptyMessage;
+    private TextView appsButton;
     private EditText searchField;
     private TextView clock;
     private TextView batteryLevel;
     private int currentPage;
+    private boolean appDrawerOpen;
     private final Handler clockHandler = new Handler(Looper.getMainLooper());
     private final Runnable clockTick = new Runnable() {
         @Override
@@ -164,7 +171,7 @@ public class MainActivity extends Activity {
 
         searchField = new EditText(this);
         searchField.setSingleLine(true);
-        searchField.setInputType(InputType.TYPE_CLASS_TEXT);
+        searchField.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         searchField.setTextSize(14);
         searchField.setFocusable(true);
         searchField.setFocusableInTouchMode(true);
@@ -173,7 +180,7 @@ public class MainActivity extends Activity {
         searchField.setTextColor(Color.rgb(32, 36, 40));
         searchField.setPadding(dp(10), 0, dp(6), 0);
         searchField.setBackgroundColor(Color.TRANSPARENT);
-        searchField.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        searchField.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         searchBar.addView(searchField, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.MATCH_PARENT, 1));
         searchBar.setOnClickListener(new View.OnClickListener() {
@@ -182,10 +189,12 @@ public class MainActivity extends Activity {
                 focusSearchField();
             }
         });
-        searchField.setOnClickListener(new View.OnClickListener() {
+        searchField.setOnFocusChangeListener(new View.OnFocusChangeListener() {
             @Override
-            public void onClick(View view) {
-                focusSearchField();
+            public void onFocusChange(View view, boolean hasFocus) {
+                if (hasFocus) {
+                    showSearchKeyboard();
+                }
             }
         });
         searchMark.setOnClickListener(new View.OnClickListener() {
@@ -211,10 +220,50 @@ public class MainActivity extends Activity {
         });
         searchBar.addView(clearSearch, new LinearLayout.LayoutParams(dp(28), dp(40)));
 
+        LinearLayout searchRow = new LinearLayout(this);
+        searchRow.setGravity(Gravity.CENTER_VERTICAL);
+        searchRow.setOrientation(LinearLayout.HORIZONTAL);
+
         LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(42));
+                0, dp(42), 1);
         searchParams.topMargin = dp(18);
-        page.addView(searchBar, searchParams);
+        searchRow.addView(searchBar, searchParams);
+
+        appsButton = new TextView(this);
+        appsButton.setText("Apps");
+        appsButton.setTextColor(WHITE);
+        appsButton.setTextSize(12);
+        appsButton.setGravity(Gravity.CENTER);
+        appsButton.setFocusable(true);
+        appsButton.setClickable(true);
+        appsButton.setContentDescription("Mostrar todas las aplicaciones");
+        appsButton.setBackground(roundRect(0x77313A42, dp(18)));
+        LinearLayout.LayoutParams appsButtonParams = new LinearLayout.LayoutParams(dp(72), dp(42));
+        appsButtonParams.leftMargin = dp(7);
+        appsButtonParams.topMargin = dp(18);
+        searchRow.addView(appsButton, appsButtonParams);
+        page.addView(searchRow, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(60)));
+
+        appsButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                if (!appDrawerOpen) {
+                    searchField.setText("");
+                    appDrawerOpen = true;
+                    searchField.clearFocus();
+                    hideSearchKeyboard();
+                    appsButton.setText("Cerrar");
+                    appsButton.setContentDescription("Cerrar todas las aplicaciones");
+                } else {
+                    appDrawerOpen = false;
+                    appsButton.setText("Apps");
+                    appsButton.setContentDescription("Mostrar todas las aplicaciones");
+                }
+                currentPage = 0;
+                renderApps(searchField.getText().toString());
+            }
+        });
 
         appArea = new LinearLayout(this);
         appArea.setOrientation(LinearLayout.VERTICAL);
@@ -265,6 +314,9 @@ public class MainActivity extends Activity {
 
             @Override
             public void onTextChanged(CharSequence value, int start, int before, int count) {
+                appDrawerOpen = false;
+                appsButton.setText("Apps");
+                appsButton.setContentDescription("Mostrar todas las aplicaciones");
                 currentPage = 0;
                 clearSearch.setVisibility(value.length() == 0 ? View.GONE : View.VISIBLE);
                 renderApps(value.toString());
@@ -298,8 +350,7 @@ public class MainActivity extends Activity {
             if (app == null) {
                 continue;
             }
-            if (!app.packageName.equals(getPackageName())
-                    && !app.packageName.equals(PREVIOUS_PACKAGE)
+            if (!isLauncherPackage(app.packageName)
                     && !uniqueApps.containsKey(app.packageName)) {
                 uniqueApps.put(app.packageName, app);
             }
@@ -307,8 +358,7 @@ public class MainActivity extends Activity {
 
         for (android.content.pm.ApplicationInfo installed
                 : packageManager.getInstalledApplications(0)) {
-            if (installed.packageName.equals(getPackageName())
-                    || installed.packageName.equals(PREVIOUS_PACKAGE)
+            if (isLauncherPackage(installed.packageName)
                     || uniqueApps.containsKey(installed.packageName)) {
                 continue;
             }
@@ -357,14 +407,15 @@ public class MainActivity extends Activity {
         }
         appGrid.removeAllViews();
         String normalizedFilter = normalizeSearchText(filter);
-        if (normalizedFilter.isEmpty()) {
+        if (normalizedFilter.isEmpty() && !appDrawerOpen) {
             appArea.setVisibility(View.GONE);
             return;
         }
         appArea.setVisibility(View.VISIBLE);
         List<LauncherApp> filteredApps = new ArrayList<>();
         for (LauncherApp app : allApps) {
-            if (!isDockApp(app) && matchesSearch(app, normalizedFilter)) {
+            if (!isDockApp(app)
+                    && (normalizedFilter.isEmpty() || matchesSearch(app, normalizedFilter))) {
                 filteredApps.add(app);
             }
         }
@@ -397,7 +448,9 @@ public class MainActivity extends Activity {
         }
 
         emptyMessage.setVisibility(filteredApps.isEmpty() ? View.VISIBLE : View.GONE);
-        emptyMessage.setText("No se encontraron aplicaciones");
+        emptyMessage.setText(normalizedFilter.isEmpty()
+                ? "No hay más aplicaciones"
+                : "No se encontraron aplicaciones");
         pageControls.setVisibility(filteredApps.size() > APPS_PER_PAGE ? View.VISIBLE : View.GONE);
         renderPageControls(pageCount);
     }
@@ -669,6 +722,18 @@ public class MainActivity extends Activity {
         return false;
     }
 
+    private boolean isLauncherPackage(String packageName) {
+        if (packageName.equals(getPackageName())) {
+            return true;
+        }
+        for (String previousPackage : PREVIOUS_PACKAGES) {
+            if (packageName.equals(previousPackage)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private void launchDockApp(int index, LauncherApp app) {
         if (app != null && launchApp(app)) {
             return;
@@ -762,16 +827,15 @@ public class MainActivity extends Activity {
     }
 
     private boolean launchApp(LauncherApp app) {
-        Intent launchIntent = null;
+        Intent launchIntent = getPackageManager().getLaunchIntentForPackage(app.packageName);
+        if (tryLaunch(launchIntent)) {
+            return true;
+        }
         if (app.activityName != null) {
             launchIntent = new Intent(Intent.ACTION_MAIN);
             launchIntent.addCategory(Intent.CATEGORY_LAUNCHER);
             launchIntent.setClassName(app.packageName, app.activityName);
         }
-        if (tryLaunch(launchIntent)) {
-            return true;
-        }
-        launchIntent = getPackageManager().getLaunchIntentForPackage(app.packageName);
         if (tryLaunch(launchIntent)) {
             return true;
         }
@@ -781,10 +845,31 @@ public class MainActivity extends Activity {
 
     private void focusSearchField() {
         searchField.requestFocus();
+        showSearchKeyboard();
+    }
+
+    private void showSearchKeyboard() {
+        searchField.post(new Runnable() {
+            @Override
+            public void run() {
+                if (!searchField.hasFocus()) {
+                    return;
+                }
+                InputMethodManager inputMethodManager =
+                        (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+                if (inputMethodManager != null) {
+                    inputMethodManager.showSoftInput(searchField,
+                            InputMethodManager.SHOW_IMPLICIT);
+                }
+            }
+        });
+    }
+
+    private void hideSearchKeyboard() {
         InputMethodManager inputMethodManager =
                 (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
         if (inputMethodManager != null) {
-            inputMethodManager.showSoftInput(searchField, InputMethodManager.SHOW_IMPLICIT);
+            inputMethodManager.hideSoftInputFromWindow(searchField.getWindowToken(), 0);
         }
     }
 

@@ -14,11 +14,11 @@ android {
     }
 
     defaultConfig {
-        applicationId "com.titan.classiclauncher.v16"
+        applicationId "com.titan.classiclauncher.v17"
         minSdk 17
         targetSdk 27
         versionCode 1
-        versionName "1.6"
+        versionName "1.7"
     }
 
     compileOptions {
