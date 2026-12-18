@@ -1,6 +1,7 @@
 package com.titan.launcher;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageManager;
@@ -717,11 +718,15 @@ public class MainActivity extends Activity {
     }
 
     private boolean tryLaunch(Intent intent) {
-        if (intent != null && intent.resolveActivity(getPackageManager()) != null) {
+        if (intent == null) {
+            return false;
+        }
+        try {
             startActivity(intent);
             return true;
+        } catch (ActivityNotFoundException ignored) {
+            return false;
         }
-        return false;
     }
 
     private boolean matchesAny(String value, String[] candidates) {
@@ -763,16 +768,15 @@ public class MainActivity extends Activity {
             launchIntent.addCategory(Intent.CATEGORY_LAUNCHER);
             launchIntent.setClassName(app.packageName, app.activityName);
         }
-        if (launchIntent == null) {
-            launchIntent = getPackageManager().getLaunchIntentForPackage(app.packageName);
-        }
-        if (launchIntent != null && launchIntent.resolveActivity(getPackageManager()) != null) {
-            startActivity(launchIntent);
+        if (tryLaunch(launchIntent)) {
             return true;
-        } else {
-            Toast.makeText(this, "No se puede abrir " + app.label, Toast.LENGTH_SHORT).show();
-            return false;
         }
+        launchIntent = getPackageManager().getLaunchIntentForPackage(app.packageName);
+        if (tryLaunch(launchIntent)) {
+            return true;
+        }
+        Toast.makeText(this, "No se puede abrir " + app.label, Toast.LENGTH_SHORT).show();
+        return false;
     }
 
     private void focusSearchField() {
