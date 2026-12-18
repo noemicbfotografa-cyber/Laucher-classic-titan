@@ -1,6 +1,6 @@
 # Titan Launcher
 
-Titan Launcher is a square-screen Android home screen for BlackBerry Classic, styled with the supplied Titan 2 Elite wallpaper and Android 17 icons. It shows only the installed Phone, Messages, Camera, and Chrome apps, with search, touch, and keyboard navigation. It targets Android 4.3 (API 18), the Android Runtime used by BlackBerry 10.
+Titan Launcher is a square-screen Android home screen for BlackBerry Classic, styled with the supplied Titan 2 Elite wallpaper and Android 17 icons. It shows only the installed Phone, Messages, Camera, and Chrome apps, with search and touch navigation. Its Android API settings follow the supplied working Google Translate APK: minimum API 17 (Android 4.2), target API 27, and compile API 28.
 
 ## Build
 
